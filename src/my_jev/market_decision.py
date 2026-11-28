@@ -1064,6 +1064,7 @@ def decide_market_action(
             )[:512],
             freshness_window_seconds=window,
             session=session,
+            policy_verdict=PolicyVerdict.no_policy,
             evaluated_at=moment.replace(microsecond=0).isoformat(),
             notes=notes,
         )
