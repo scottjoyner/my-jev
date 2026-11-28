@@ -533,6 +533,21 @@ def test_no_policy_is_reported_as_a_verdict_not_as_broken_evidence():
     assert "not a fault in the evidence" in advisory.reason
 
 
+def test_the_single_quote_path_also_names_a_missing_policy():
+    """`decide_market_action` must emit `no_policy`, not just prose.
+
+    The reconciled path set the verdict when `PolicyVerdict` was wired up; the
+    single-quote path kept the old prose-only branch, so a consumer reading its
+    abstention could not tell "no rules were supplied" from a broken feed.
+    """
+    advisory = decide_market_action(
+        quote(age_seconds=30, last=95_000), None, now=NOW
+    )
+    assert advisory.action is MarketAction.abstain
+    assert advisory.policy_verdict is PolicyVerdict.no_policy
+    assert advisory.rejected == {}
+
+
 def test_a_policy_that_declines_a_basis_abstains_and_says_so():
     """Fulfils a promise `gate_evidence` made in its own comment.
 
