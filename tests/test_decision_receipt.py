@@ -280,3 +280,68 @@ def test_policy_service_adds_receipt_without_widening_authority():
     assert receipt.authority.claim_acquired is False
     assert receipt.authority.mutation_allowed is False
     assert receipt.authority.routing_authority_changed is False
+
+
+class _SurfaceShapePolicyModel:
+    """Emit only the keys the real agent-policy surface returns.
+
+    `Model.predict` carries question/options/probabilities and nothing else; type,
+    choice, confidence, noul, and score are absent and must be derived by the receipt
+    builder. Wrapping the full-shape fake keeps the expected values identical while
+    exercising exactly that reduced shape.
+    """
+
+    def __init__(self) -> None:
+        self._full = FakePolicyModel()
+
+    def predict(self, records, *, temperature: float = 1.0):
+        return [
+            {
+                "question": item["question"],
+                "options": item["options"],
+                "probabilities": item["probabilities"],
+            }
+            for item in self._full.predict(records, temperature=temperature)
+        ]
+
+
+def test_policy_service_receipt_validates_from_surface_prediction_shape():
+    """The HTTP-facing runtime must build a valid receipt from minimal predictions."""
+    runtime = PolicyRuntime(
+        model=_SurfaceShapePolicyModel(),
+        temperature=1.0,
+        checkpoint="fixture-checkpoint",
+        device="cpu",
+        checkpoint_sha256="b" * 64,
+    )
+    payload = runtime.agent_policy(
+        AgentPolicyRequest(
+            state=AgentPolicyState(utterance="Hello there.")
+        )
+    )
+
+    receipt = DecisionReceipt.model_validate(payload["decision_receipt"])
+    by_name = {item.name: item for item in receipt.questions}
+    questions = agent_policy_questions()
+    assert set(by_name) == set(questions)
+    for name, question in questions.items():
+        prediction = next(
+            item for item in payload["predictions"] if item["question"] == name
+        )
+        result = by_name[name]
+        options = prediction["options"]
+        probabilities = prediction["probabilities"]
+        peak = max(range(len(probabilities)), key=probabilities.__getitem__)
+        assert result.type == question.type.value
+        assert result.choice == options[peak]
+        if question.type == QuestionType.NOUL:
+            assert result.noul == pytest.approx(probabilities[1])
+        elif question.type == QuestionType.SCORE:
+            denominator = len(probabilities) - 1
+            assert result.score == pytest.approx(
+                sum(
+                    (index / denominator) * probability
+                    for index, probability in enumerate(probabilities)
+                )
+            )
+    assert all(value is False for value in receipt.authority.model_dump().values())
