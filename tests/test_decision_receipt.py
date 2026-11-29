@@ -201,6 +201,41 @@ def test_receipt_rejects_probability_and_question_mismatch():
         )
 
 
+def test_receipt_fails_closed_without_a_question_spec_for_every_prediction():
+    """A prediction with no canonical question spec to bind to must not yield a receipt.
+
+    The typed question spec is the authority for a receipt's questions. A prediction
+    that omits its question name, or names one the record never specified, cannot be
+    bound to that spec -- so the builder refuses instead of emitting a receipt that
+    silently attributes probabilities to an unknown question.
+    """
+    unnamed = sample_predictions()
+    del unnamed[0]["question"]
+    with pytest.raises(ValueError, match="missing question name"):
+        build_decision_receipt(
+            record=sample_record(),
+            predictions=unnamed,
+            provider=provider(),
+            latency_ms=1.0,
+        )
+
+    unknown = sample_predictions()
+    unknown.append(
+        {
+            "question": "ghost",
+            "options": ["a", "b"],
+            "probabilities": [0.5, 0.5],
+        }
+    )
+    with pytest.raises(ValueError, match="question mismatch"):
+        build_decision_receipt(
+            record=sample_record(),
+            predictions=unknown,
+            provider=provider(),
+            latency_ms=1.0,
+        )
+
+
 class FakePolicyModel:
     def predict(
         self,
