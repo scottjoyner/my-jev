@@ -132,6 +132,10 @@ def test_pem_key_loading_round_trip(tmp_path):
             format=serialization.PublicFormat.SubjectPublicKeyInfo,
         )
     )
+    if os.name != "nt":
+        # The loader rejects group/other-writable keys; an explicit mode keeps
+        # this fixture independent of the machine's umask (e.g. 0002).
+        public_path.chmod(0o644)
 
     loaded_private = load_private_key(private_path)
     loaded_public = load_public_key(public_path)
