@@ -593,6 +593,31 @@ def test_the_single_quote_path_also_abstains_on_a_declined_basis():
     assert "declined to name a price field" in advisory.reason
 
 
+def test_a_broken_feed_outranks_a_declined_basis_on_the_single_quote_path():
+    """The `no_basis` guard must not mask an independent evidence failure.
+
+    #44 placed the declined-basis abstention after the unusable-quote branch on
+    purpose: a policy that declines to name a price field and a quote whose venue
+    cannot be checked are two different findings with two different repairs. If
+    the guards were swapped, an operator would be sent to fix the policy when the
+    actual fault is the feed. The reconciled path has a test for this precedence;
+    the single-quote path did not.
+    """
+    class NamelessPolicy(SingleNameEquityPolicy):
+        def price_basis(self, quote, *, session):
+            return None
+
+    advisory = decide_market_action(
+        quote(age_seconds=30, last=95_000),
+        NamelessPolicy(), now=NOW, liveness=[],
+    )
+    assert advisory.action is MarketAction.abstain
+    assert advisory.policy_verdict is None
+    assert advisory.rejected == {EvidenceRejection.venue_unverified: 1}
+    assert "venue" in advisory.reason
+    assert "declined to name a price field" not in advisory.reason
+
+
 def test_an_evidence_rejection_is_not_a_policy_verdict():
     """The two must not blur, or the distinction is worthless."""
     advisory = decide_instrument(
