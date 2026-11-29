@@ -201,6 +201,49 @@ def test_receipt_rejects_probability_and_question_mismatch():
         )
 
 
+def test_receipt_fails_closed_on_empty_or_malformed_probability_distributions():
+    """A broken distribution must never yield a receipt, however it is broken.
+
+    The non-summing case is pinned separately; this covers the other ways a
+    distribution can arrive at the builder: empty, too short, non-finite,
+    out-of-range, or the wrong cardinality for the declared options. It also
+    covers the policy-surface shape that omits `choice`, where an empty
+    distribution has no peak to derive and must fail rather than emit a receipt.
+    """
+    cases: list[tuple[str, list[float], str]] = [
+        ("empty", [], "at least 2 items"),
+        ("single", [1.0], "at least 2 items"),
+        ("nan", [float("nan"), 1.0], "finite"),
+        ("inf", [float("inf"), 0.0], "finite"),
+        ("out_of_range", [-0.25, 1.25], r"\[0, 1\]"),
+        ("cardinality", [0.5, 0.25, 0.25], "cardinality mismatch"),
+    ]
+    for label, probabilities, message in cases:
+        predictions = sample_predictions()
+        predictions[0]["probabilities"] = probabilities
+        # Keep the failure attributable to the distribution, not a stale confidence.
+        del predictions[0]["confidence"]
+        with pytest.raises(ValidationError, match=message):
+            build_decision_receipt(
+                record=sample_record(),
+                predictions=predictions,
+                provider=provider(),
+                latency_ms=1.0,
+            )
+
+    derived = sample_predictions()
+    derived[0]["probabilities"] = []
+    del derived[0]["choice"]
+    del derived[0]["confidence"]
+    with pytest.raises(ValueError):
+        build_decision_receipt(
+            record=sample_record(),
+            predictions=derived,
+            provider=provider(),
+            latency_ms=1.0,
+        )
+
+
 def test_receipt_fails_closed_without_a_question_spec_for_every_prediction():
     """A prediction with no canonical question spec to bind to must not yield a receipt.
 
